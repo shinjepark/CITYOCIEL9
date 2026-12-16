@@ -589,6 +589,7 @@
 
     var cards = $$('.pm_card', ov);
     if (!cards.length) return;
+    var wrap = $('.pm_wrap', ov);
     var isMob = function () {
       return window.innerWidth <= 1081;
     };
@@ -606,6 +607,12 @@
       });
       ov.classList.add('hide');
     }
+
+    ov.addEventListener('click', function (e) {
+      if (e.target === ov || (wrap && e.target === wrap)) {
+        hideAll(false);
+      }
+    });
 
     cards.forEach(function (card) {
       function closeCard(forceToday) {
@@ -1287,6 +1294,15 @@
       return;
     }
 
+    var vh = window.innerHeight || document.documentElement.clientHeight || 900;
+    allTargets.forEach(function (el) {
+      if (el.getBoundingClientRect().top < vh * 1.25) {
+        revealEl(el);
+      }
+    });
+
+    document.documentElement.classList.add('js-reveal');
+
     var io = new IntersectionObserver(
       function (entries) {
         entries.forEach(function (entry) {
@@ -1300,15 +1316,18 @@
     );
 
     allTargets.forEach(function (el) {
-      io.observe(el);
+      if (!el.classList.contains('is-visible')) {
+        io.observe(el);
+      }
     });
 
     /* 1500ms 안전장치: 어떤 요소도 보이지 않는 상태로 남지 않도록 보장 */
     window.setTimeout(function () {
+      var curVh = window.innerHeight || document.documentElement.clientHeight || 900;
       allTargets.forEach(function (el) {
         if (!el.classList.contains('is-visible')) {
           var rect = el.getBoundingClientRect();
-          if (rect.top < window.innerHeight * 1.25) {
+          if (rect.top < curVh * 1.25) {
             revealEl(el);
             io.unobserve(el);
           }

@@ -343,19 +343,20 @@ section[id] {
   animation: phoneRing 2.8s ease-in-out infinite;
 }
 
-/* Scroll Reveals (compositor-only) */
-.reveal-up {
+/* Scroll Reveals (compositor-only, progressive-enhancement safe) */
+html.js-reveal .reveal-up {
   opacity: 0;
   transform: translate3d(0, 24px, 0);
   transition: opacity 0.7s var(--ease-std), transform 0.7s var(--ease-std);
 }
 
-.reveal-up.is-visible {
+.reveal-up.is-visible,
+html.js-reveal .reveal-up.is-visible {
   opacity: 1;
   transform: translate3d(0, 0, 0);
 }
 
-.reveal-stagger {
+html.js-reveal .reveal-stagger {
   opacity: 0;
   transform: translate3d(0, 20px, 0);
   transition: opacity 0.65s var(--ease-std), transform 0.65s var(--ease-std);
@@ -363,7 +364,9 @@ section[id] {
 }
 
 .is-visible .reveal-stagger,
-.reveal-stagger.is-visible {
+.reveal-stagger.is-visible,
+html.js-reveal .is-visible .reveal-stagger,
+html.js-reveal .reveal-stagger.is-visible {
   opacity: 1;
   transform: translate3d(0, 0, 0);
 }
@@ -372,8 +375,8 @@ section[id] {
   overflow: hidden;
 }
 
-.reveal-curtain > img,
-.reveal-curtain > .event-card-pair {
+html.js-reveal .reveal-curtain > img,
+html.js-reveal .reveal-curtain > .event-card-pair {
   opacity: 0;
   transform: scale3d(1.045, 1.045, 1);
   transition: opacity 0.85s var(--ease), transform 0.95s var(--ease);
@@ -382,7 +385,11 @@ section[id] {
 .is-visible .reveal-curtain > img,
 .reveal-curtain.is-visible > img,
 .is-visible .reveal-curtain > .event-card-pair,
-.reveal-curtain.is-visible > .event-card-pair {
+.reveal-curtain.is-visible > .event-card-pair,
+html.js-reveal .is-visible .reveal-curtain > img,
+html.js-reveal .reveal-curtain.is-visible > img,
+html.js-reveal .is-visible .reveal-curtain > .event-card-pair,
+html.js-reveal .reveal-curtain.is-visible > .event-card-pair {
   opacity: 1;
   transform: scale3d(1, 1, 1);
 }
