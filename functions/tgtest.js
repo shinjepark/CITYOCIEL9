@@ -76,144 +76,207 @@ async function handle(context) {
     });
   }
 
-  // ?chat=<id>  특정 chat_id 하나만 검증 (getUpdates 없이 getChat 사용)
+  // ?chat=<id>  특정 chat_id 하나만 검증 (3개 봇 모두 조회)
   if (url.searchParams.get("chat")) {
-    const token1 = env.TG_BOT_TOKEN || "";
+    const mainTk = env.TG_BOT_TOKEN_MAIN || env.TG_BOT_TOKEN || "";
+    const cityTk = env.TG_BOT_TOKEN_CITY || "";
+    const dgTk   = env.TG_BOT_TOKEN_DAEGWANG || env.TG_BOT_TOKEN_2 || "";
     const target = (url.searchParams.get("chat") || "").trim();
-    if (!token1) return new Response(html('<h1>TG_BOT_TOKEN 이 없습니다</h1>'), { headers: { "Content-Type": "text/html; charset=utf-8" } });
-    const me1 = await tg(token1, "getMe");
-    const c = await tg(token1, "getChat", { chat_id: target });
-    const metaList = parseIds(env.TG_CHAT_ID_2);
-    const registered = String(env.TG_CHAT_ID || "").trim() === target;
-    const isMeta = metaList.includes(target);
-    const mi = c.ok && me1.ok ? await tg(token1, "getChatMember", { chat_id: target, user_id: me1.result.id }) : null;
-    const box = c.ok
-      ? '<div class="box ok"><b>✅ 이 방은 존재하고, 봇이 접근 가능합니다</b>'
+    if (!mainTk && !cityTk && !dgTk) return new Response(html('<h1>봇 토큰이 없습니다</h1>'), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+    const mainId = String(env.TG_CHAT_ID || "").trim();
+    const cityList = parseIds(env.TG_CHAT_ID_CITY || env.TG_CHAT_ID_2).filter((id) => id !== mainId);
+    const dgList = parseIds(env.TG_CHAT_ID_DAEGWANG || env.TG_CHAT_ID_3).filter((id) => id !== mainId && !cityList.includes(id));
+
+    const checkWith = async (botLabel, tk) => {
+      if (!tk) return "";
+      const meBot = await tg(tk, "getMe");
+      const c = await tg(tk, "getChat", { chat_id: target });
+      const mi = c.ok && meBot.ok ? await tg(tk, "getChatMember", { chat_id: target, user_id: meBot.result.id }) : null;
+      if (!c.ok) {
+        return `<div class="box bad"><b>❌ [${esc(botLabel)}] 조회 실패</b><br>${esc(c.error_code)} ${esc(c.description || "")}</div>`;
+      }
+      return '<div class="box ok"><b>✅ [' + esc(botLabel) + '] 방 존재 및 봇 접근 가능</b>'
         + '<div style="margin-top:10px;font-size:15px">'
         + '<div>이름: <b>' + esc(c.result.title || c.result.first_name || "(개인)") + '</b></div>'
         + '<div>chat_id: <code>' + esc(String(c.result.id)) + '</code></div>'
-        + '<div>유형: <b>' + esc(c.result.type) + '</b>'
-        + (c.result.type === "group" ? ' <span class="dim">(일반 그룹)</span>' : c.result.type === "supergroup" ? ' <span class="dim">(슈퍼그룹)</span>' : "")
-        + '</div>'
+        + '<div>유형: <b>' + esc(c.result.type) + '</b></div>'
         + (mi && mi.ok ? '<div>봇 상태: <b>' + esc(mi.result.status) + '</b></div>' : "")
-        + '<div style="margin-top:8px">설정 위치: <b>'
-        + (registered ? "TG_CHAT_ID (1번 방, 매번 발송)" : isMeta ? "TG_CHAT_ID_2 (메타방, 랜덤 배분)" : "미등록 ⚠️")
-        + '</b></div></div></div>'
-      : '<div class="box bad"><b>❌ 이 방은 조회할 수 없습니다</b><br>'
-        + esc(c.error_code) + ' ' + esc(c.description || "") + '<br>'
-        + '<span class="dim">' + (c.error_code === 400 ? "chat_id 값이 틀렸거나, 봇이 그 방에 없습니다." : c.error_code === 403 ? "봇이 차단되었거나 권한이 없습니다." : "") + '</span></div>';
-    return new Response(html('<h1>chat_id 단독 검증</h1><p class="dim">검증한 값: <code>' + esc(target) + '</code></p>'
-      + box
-      + '<p class="dim">이 검증은 <code>getChat</code> 을 사용하므로 <b>getUpdates 에 안 나오는 방도 확인할 수 있습니다.</b></p>'
+        + '</div></div>';
+    };
+
+    const cityIdx = cityList.indexOf(target);
+    const dgIdx = dgList.indexOf(target);
+    const regPlace = mainId === target
+      ? "TG_CHAT_ID (메인방)"
+      : cityIdx > -1
+        ? `시티방 ${cityIdx + 1}번방 (TG_CHAT_ID_CITY)`
+        : dgIdx > -1
+          ? `대광방 ${dgIdx + 1}번방 (TG_CHAT_ID_DAEGWANG)`
+          : "미등록 ⚠️";
+
+    const uniqueBots = [];
+    const seenTk = new Set();
+    for (const [label, tk] of [["메인 봇", mainTk], ["시티 봇", cityTk], ["로제비앙 봇", dgTk]]) {
+      if (tk && !seenTk.has(tk)) { seenTk.add(tk); uniqueBots.push([label, tk]); }
+    }
+    let boxes = "";
+    for (const [label, tk] of uniqueBots) boxes += await checkWith(label, tk);
+
+    return new Response(html('<h1>chat_id 단독 검증</h1><p class="dim">검증한 값: <code>' + esc(target) + '</code> · 설정 위치: <b>' + esc(regPlace) + '</b></p>'
+      + boxes
       + '<p><a class="btn" href="?key=' + KEY + '">← 진단 페이지로</a></p>'),
       { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
   }
 
   if (url.searchParams.get("chats") === "1") {
-    const token0 = env.TG_BOT_TOKEN || "";
-    if (!token0) return new Response(html(`<h1>토큰이 없습니다</h1>`), { headers: { "Content-Type": "text/html; charset=utf-8" } });
-    const g = await tg(token0, "getUpdates", { limit: 100, timeout: 0 });
-    if (!g.ok) {
-      return new Response(html(`<h1>방 목록을 가져오지 못했습니다</h1>
-        <p>${esc(g.error_code)} ${esc(g.description || "")}</p>
-        <p class="dim">웹훅(Webhook)이 설정된 봇이면 getUpdates 를 쓸 수 없습니다.
-        <code>https://api.telegram.org/bot[토큰]/deleteWebhook</code> 을 한 번 열었다가 다시 시도하세요.</p>`),
-        { headers: { "Content-Type": "text/html; charset=utf-8" } });
+    const mainTk = env.TG_BOT_TOKEN_MAIN || env.TG_BOT_TOKEN || "";
+    const cityTk = env.TG_BOT_TOKEN_CITY || "";
+    const dgTk   = env.TG_BOT_TOKEN_DAEGWANG || env.TG_BOT_TOKEN_2 || "";
+    if (!mainTk && !cityTk && !dgTk) return new Response(html(`<h1>토큰이 없습니다</h1>`), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+    const cityRaw = String(env.TG_CHAT_ID_CITY || env.TG_CHAT_ID_2 || "");
+    const dgRaw   = String(env.TG_CHAT_ID_DAEGWANG || env.TG_CHAT_ID_3 || "");
+    const mainRaw = String(env.TG_CHAT_ID || "");
+
+    const fetchChatsSection = async (title, tk) => {
+      if (!tk) return "";
+      const g = await tg(tk, "getUpdates", { limit: 100, timeout: 0 });
+      if (!g.ok) {
+        return `<div class="box bad"><b>${esc(title)} 방 목록 조회 실패</b><br>${esc(g.error_code)} ${esc(g.description || "")}</div>`;
+      }
+      const map = new Map();
+      for (const u of (g.result || [])) {
+        const ch = (u.message && u.message.chat) || (u.my_chat_member && u.my_chat_member.chat) ||
+                   (u.channel_post && u.channel_post.chat) || (u.edited_message && u.edited_message.chat);
+        if (!ch) continue;
+        map.set(String(ch.id), {
+          id: String(ch.id), title: ch.title || `${ch.first_name || ""} ${ch.last_name || ""}`.trim() || "(개인)",
+          type: ch.type,
+        });
+      }
+      const list = [...map.values()];
+      const rowsHtml = list.map((c) => {
+        const loc = mainRaw.includes(c.id) ? "메인방" : cityRaw.includes(c.id) ? "시티방" : dgRaw.includes(c.id) ? "대광방" : "미등록";
+        return `<tr><td><code>${esc(c.id)}</code></td><td>${esc(c.title)}</td><td>${esc(c.type)}</td><td>${esc(loc)}</td></tr>`;
+      }).join("");
+      return `<h2>${esc(title)}</h2>` + (list.length
+        ? `<table><thead><tr><th>chat_id</th><th>이름</th><th>유형</th><th>등록 위치</th></tr></thead><tbody>${rowsHtml}</tbody></table>`
+        : `<div class="box bad">최근 받은 메시지가 없습니다. 각 방에 <code>/start</code> 또는 아무 메시지나 보낸 뒤 새로고침하세요.</div>`);
+    };
+
+    const uniqueBots = [];
+    const seenTk = new Set();
+    for (const [label, tk] of [
+      ["메인 봇 (TG_BOT_TOKEN)", mainTk],
+      ["시티 봇 (TG_BOT_TOKEN_CITY)", cityTk],
+      ["로제비앙 봇 (TG_BOT_TOKEN_DAEGWANG)", dgTk],
+    ]) {
+      if (tk && !seenTk.has(tk)) { seenTk.add(tk); uniqueBots.push([label, tk]); }
     }
-    const map = new Map();
-    for (const u of (g.result || [])) {
-      const ch = (u.message && u.message.chat) || (u.my_chat_member && u.my_chat_member.chat) ||
-                 (u.channel_post && u.channel_post.chat) || (u.edited_message && u.edited_message.chat);
-      if (!ch) continue;
-      map.set(String(ch.id), {
-        id: String(ch.id), title: ch.title || `${ch.first_name || ""} ${ch.last_name || ""}`.trim() || "(개인)",
-        type: ch.type,
-      });
-    }
-    const list = [...map.values()];
-    const rowsHtml = list.length
-      ? list.map((c) => `<tr><td><code>${esc(c.id)}</code></td><td>${esc(c.title)}</td><td>${esc(c.type)}</td>
-          <td>${esc(String(env.TG_CHAT_ID_2 || "").includes(c.id) ? "등록됨" : "미등록")}</td></tr>`).join("")
-      : "";
+    let sections = "";
+    for (const [label, tk] of uniqueBots) sections += await fetchChatsSection(label, tk);
+
     return new Response(html(`<h1>최근 대화한 방 목록</h1>
       <p class="dim">봇이 <b>최근 24시간 안에 메시지를 받은</b> 방만 나옵니다.
-      발송만 하는 방(예: 1번 방)은 여기에 <b>안 나오는 것이 정상</b>입니다.
-      그런 방은 <code>?key=${KEY}&amp;chat=&lt;chat_id&gt;</code> 로 확인하세요.</p>
-      ${list.length ? `<table><thead><tr><th>chat_id</th><th>이름</th><th>유형</th><th>TG_CHAT_ID_2</th></tr></thead><tbody>${rowsHtml}</tbody></table>`
-        : `<div class="box bad">받은 메시지가 없습니다. 각 방에서 <code>/start</code> 또는 아무 메시지나 보낸 뒤 새로고침하세요.</div>`}
+      발송만 하는 방은 <code>?key=${KEY}&amp;chat=&lt;chat_id&gt;</code> 로 확인하세요.</p>
+      ${sections}
       <p><a class="btn" href="?key=${KEY}">← 진단 페이지로</a></p>`),
       { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
   }
 
-  const token = env.TG_BOT_TOKEN || "";
-  const room1 = env.TG_CHAT_ID || "";
-  const metaRooms = parseIds(env.TG_CHAT_ID_2).filter((id) => id !== String(room1).trim());
+  const mainToken = env.TG_BOT_TOKEN_MAIN || env.TG_BOT_TOKEN || "";
+  const cityToken = env.TG_BOT_TOKEN_CITY || "";
+  const dgToken   = env.TG_BOT_TOKEN_DAEGWANG || env.TG_BOT_TOKEN_2 || "";
+  const room1     = String(env.TG_CHAT_ID || "").trim();
+  const cityRooms = parseIds(env.TG_CHAT_ID_CITY || env.TG_CHAT_ID_2).filter((id) => id !== room1);
+  const dgRooms   = parseIds(env.TG_CHAT_ID_DAEGWANG || env.TG_CHAT_ID_3).filter((id) => id !== room1 && !cityRooms.includes(id));
 
   const rows = [];
   const issues = [];
   const add = (label, status, detail) => rows.push({ label, status, detail });
 
   // ── 1. 환경변수
-  add("TG_BOT_TOKEN", token ? "ok" : "bad",
-    token ? `${mask(token)} (길이 ${token.length})` : "값이 비어 있습니다");
-  add("TG_CHAT_ID (1번방)", room1 ? "ok" : "bad", room1 || "값이 비어 있습니다");
-  add("TG_CHAT_ID_2 (메타방)", metaRooms.length ? "ok" : "bad",
-    metaRooms.length
-      ? `${metaRooms.length}개 방 &nbsp;→&nbsp; ` + metaRooms.map((id, i) => `<code>${esc(id)}</code>`).join(" ")
-      : "★ 값이 비어 있습니다 — 이게 없으면 메타 알림이 발송되지 않습니다");
+  add("TG_BOT_TOKEN (메인방 봇)", mainToken ? "ok" : "bad",
+    mainToken ? `${mask(mainToken)} (길이 ${mainToken.length})` : "값이 비어 있습니다");
+  add("TG_BOT_TOKEN_CITY (시티방 봇)", cityToken ? "ok" : "warn",
+    cityToken ? `${mask(cityToken)} (길이 ${cityToken.length})` : "미설정 — 메인방 봇으로 폴백됩니다 (분리 운영 시 별도 토큰 입력)");
+  add("TG_BOT_TOKEN_DAEGWANG (대광방 봇)", dgToken ? "ok" : "warn",
+    dgToken ? `${mask(dgToken)} (길이 ${dgToken.length})` : "미설정 — 메인방 봇으로 폴백됩니다 (발신자명 분리를 위해 별도 토큰 권장)");
+  add("TG_CHAT_ID (메인방)", room1 ? "ok" : "bad", room1 || "값이 비어 있습니다");
+  add("TG_CHAT_ID_CITY (시티방 1~4)", cityRooms.length ? "ok" : "bad",
+    cityRooms.length
+      ? `${cityRooms.length}개 방 &nbsp;→&nbsp; ` + cityRooms.map((id, i) => `<code>${i + 1}:${esc(id)}</code>`).join(" ")
+      : "★ 값이 비어 있습니다 — 시티방 알림이 발송되지 않습니다");
+  add("TG_CHAT_ID_DAEGWANG (대광방 1~3)", dgRooms.length ? "ok" : "warn",
+    dgRooms.length
+      ? `${dgRooms.length}개 방 &nbsp;→&nbsp; ` + dgRooms.map((id, i) => `<code>${i + 1}:${esc(id)}</code>`).join(" ")
+      : "값이 비어 있습니다 — 대광방 알림을 쓰려면 쉼표로 3개 방 ID를 입력하세요");
 
-  if (!metaRooms.length) {
-    issues.push("TG_CHAT_ID_2 가 비어 있습니다. Cloudflare → Settings → Variables and Secrets → <b>Production</b> 에 방 ID들을 쉼표로 추가하고 <b>새 배포</b> 하세요.");
-  } else {
-    const expect = (100 / metaRooms.length).toFixed(1);
-    add("배분 방식", "ok",
-      `${metaRooms.length}개 방에 1건당 <b>한 곳</b>씩 배분 · 방별 기대 비중 <b>${expect}%</b> · 오차 0%`);
+  if (cityRooms.length) {
+    add("시티방 배분 규칙", "ok",
+      "6 : 6 : 4 : 3 (±5~15% 오차) · 1·3번방(12/23 10:30~ LMS), 2번방(12/26 10:30~ LMS), 4번방(메타 고정)");
   }
-  if (!token) issues.push("TG_BOT_TOKEN 이 비어 있습니다.");
-  if (!env.DB) issues.push("D1 바인딩(DB)이 없습니다. (알림과는 무관하지만 접수 저장이 실패합니다)");
-  if (!env.ADMIN_PASSWORD) issues.push("ADMIN_PASSWORD 가 없습니다. (알림과는 무관)");
+  if (dgRooms.length) {
+    add("대광방 배분 규칙", "ok",
+      "5 : 3 : 3 (±5~15% 오차) · 1번방(네이버:카카오 4:6), 2·3번방(메타 고정) · 제목: 🔔 로제비앙 송도 신규 문의");
+  }
+
+  if (!mainToken) issues.push("TG_BOT_TOKEN 이 비어 있습니다.");
+  if (!cityRooms.length) issues.push("TG_CHAT_ID_CITY (시티방) 가 비어 있습니다.");
+  if (!dgToken && dgRooms.length) issues.push("TG_BOT_TOKEN_DAEGWANG 이 없으면 대광방에도 메인 봇 이름으로 발송됩니다.");
+  if (!env.DB) issues.push("D1 바인딩(DB)이 없습니다.");
+  if (!env.ADMIN_PASSWORD) issues.push("ADMIN_PASSWORD 가 없습니다.");
 
   // ── 2. 토큰 확인
-  let me = null;
-  if (token) {
-    const r = await tg(token, "getMe");
+  const checkBot = async (label, tk) => {
+    if (!tk) return null;
+    const r = await tg(tk, "getMe");
     if (r.ok) {
-      me = r.result;
-      add("봇 토큰 유효성", "ok", `@${me.username || "-"} (${me.first_name || ""}, id ${me.id})`);
-    } else {
-      add("봇 토큰 유효성", "bad", `${r.error_code} ${r.description || ""} — ${HINT[r.error_code] || ""}`);
-      issues.push(`토큰이 유효하지 않습니다 (${r.error_code}). TG_BOT_TOKEN 을 다시 넣고 새 배포하세요.`);
+      add(label, "ok", `@${r.result.username || "-"} (표시명: <b>${esc(r.result.first_name || "")}</b>, id ${r.result.id})`);
+      return r.result;
     }
-  }
+    add(label, "bad", `${r.error_code} ${r.description || ""} — ${HINT[r.error_code] || ""}`);
+    issues.push(`${label} 토큰 오류 (${r.error_code})`);
+    return null;
+  };
+
+  const meMain = await checkBot("메인 봇 유효성", mainToken);
+  const effectiveCityToken = cityToken || mainToken;
+  const meCity = cityToken ? await checkBot("시티 봇 유효성", cityToken) : meMain;
+  const effectiveDgToken = dgToken || mainToken;
+  const meDg = dgToken ? await checkBot("로제비앙 봇 유효성", dgToken) : meMain;
 
   // ── 3. 방 정보 + 봇 권한
-  const allRooms = [["1번방", room1], ...metaRooms.map((id, i) => [`메타방 ${i + 1}`, id])];
+  const allRooms = [
+    ["메인방", room1, mainToken, meMain],
+    ...cityRooms.map((id, i) => [`시티 ${i + 1}번방`, id, effectiveCityToken, meCity]),
+    ...dgRooms.map((id, i) => [`대광 ${i + 1}번방`, id, effectiveDgToken, meDg]),
+  ];
 
-  if (me) {
-    for (const [label, chatId] of allRooms) {
-      if (!chatId) { add(`${label} 확인`, "warn", "설정 안 됨 → 건너뜀"); continue; }
-      const c = await tg(token, "getChat", { chat_id: chatId });
-      if (!c.ok) {
-        add(`${label} 확인`, "bad", `${chatId} → ${c.error_code} ${c.description || ""} — ${HINT[c.error_code] || ""}`);
-        issues.push(`${label}(${chatId}) 조회 실패: ${c.error_code} ${c.description || ""}`);
-        continue;
-      }
-      const m = await tg(token, "getChatMember", { chat_id: chatId, user_id: me.id });
-      const st = m.ok ? m.result.status : "알수없음";
-      const canSpeak = st === "administrator" || st === "member" || st === "creator";
-      add(`${label} 확인`, canSpeak ? "ok" : "bad",
-        `${chatId} · ${c.result.title || c.result.first_name || "(개인)"} · ${c.result.type} · 봇 상태: <b>${st}</b>`);
-      if (!canSpeak) issues.push(`${label}에서 봇 상태가 "${st}" 입니다. 봇을 다시 초대하거나 차단을 해제하세요.`);
+  for (const [label, chatId, tk, meObj] of allRooms) {
+    if (!chatId || !tk || !meObj) { add(`${label} 확인`, "warn", "설정 안 됨 또는 토큰 오류 → 건너뜀"); continue; }
+    const c = await tg(tk, "getChat", { chat_id: chatId });
+    if (!c.ok) {
+      add(`${label} 확인`, "bad", `${chatId} → ${c.error_code} ${c.description || ""} — ${HINT[c.error_code] || ""}`);
+      issues.push(`${label}(${chatId}) 조회 실패: ${c.error_code} ${c.description || ""}`);
+      continue;
     }
+    const m = await tg(tk, "getChatMember", { chat_id: chatId, user_id: meObj.id });
+    const st = m.ok ? m.result.status : "알수없음";
+    const canSpeak = st === "administrator" || st === "member" || st === "creator";
+    add(`${label} 확인`, canSpeak ? "ok" : "bad",
+      `${chatId} · ${esc(c.result.title || c.result.first_name || "(개인)")} · ${esc(c.result.type)} · 봇 상태: <b>${esc(st)}</b>`);
+    if (!canSpeak) issues.push(`${label}에서 봇 상태가 "${st}" 입니다. 봇을 다시 초대하거나 차단을 해제하세요.`);
   }
 
   // ── 4. 실제 발송 (선택)
-  if (doSend && me) {
-    const text = "🧪 알림 연결 테스트입니다. (무시하세요)\n" +
-      new Date(Date.now() + 9 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 19) + " (KST)";
-    for (const [label, chatId] of allRooms) {
-      if (!chatId) continue;
-      const s = await tg(token, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true });
+  if (doSend) {
+    const nowStr = new Date(Date.now() + 9 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 19) + " (KST)";
+    for (const [label, chatId, tk, meObj] of allRooms) {
+      if (!chatId || !tk || !meObj) continue;
+      const text = `🧪 [${label}] 알림 연결 테스트입니다. (무시하세요)\n${nowStr}`;
+      const s = await tg(tk, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true });
       if (s.ok) add(`${label} 실제 발송`, "ok", `성공 (message_id ${s.result.message_id})`);
       else {
         add(`${label} 실제 발송`, "bad", `${s.error_code} ${s.description || ""} — ${HINT[s.error_code] || ""}`);
