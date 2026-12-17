@@ -57,6 +57,22 @@ function pickIndex(n, v) {
 }
 
 /* ── 알림 문구 ──────────────────────────────────────── */
+function splitTypeAndTime(typeStr, unitsStr, consultTimeStr) {
+  let cleanType = (unitsStr || "").trim();
+  let cleanTime = (consultTimeStr || "").trim();
+
+  if (!cleanType || !cleanTime) {
+    const m = String(typeStr || "").match(/^(.*?)\s*\/\s*희망시간:(.*)$/);
+    if (m) {
+      if (!cleanType) cleanType = m[1].trim();
+      if (!cleanTime) cleanTime = m[2].trim();
+    } else if (!cleanType) {
+      cleanType = String(typeStr || "").trim();
+    }
+  }
+  return { type: cleanType, consultTime: cleanTime };
+}
+
 function buildMessage(d, override) {
   const ov      = override || {};
   const channel = ov.channel !== undefined ? ov.channel : d.channel;
@@ -73,6 +89,7 @@ function buildMessage(d, override) {
     `👤 이름: ${d.name}\n` +
     `📞 연락처: ${d.phone}\n` +
     `🏠 관심평형: ${d.type || "-"}\n` +
+    `⏰ 희망시간: ${d.consultTime || "-"}\n` +
     `📊 유입경로: ${channel || "-"}\n` +
     (adLine !== null ? `🔗 광고: ${adLine}\n` : "") +
     `🕒 ${d.createdAt} (KST)`
@@ -123,6 +140,8 @@ export async function onRequestPost(context) {
     const name         = (data.name || "").toString().slice(0, 50);
     const phone        = (data.phone || "").toString().slice(0, 30);
     const type         = (data.type || "").toString().slice(0, 80);
+    const units        = (data.units || "").toString().slice(0, 120);
+    const consult_time = (data.consult_time || "").toString().slice(0, 60);
     const channel      = (data.channel || "").toString().slice(0, 50);
     const utm_source   = (data.utm_source || "").toString().slice(0, 100);
     const utm_medium   = (data.utm_medium || "").toString().slice(0, 100);
@@ -160,7 +179,17 @@ export async function onRequestPost(context) {
     } catch (cntErr) { console.error("count error:", cntErr); }
 
     // 3) 텔레그램
-    const base = { name, phone, type, utm_source, utm_medium, utm_campaign, createdAt };
+    const parsedType = splitTypeAndTime(type, units, consult_time);
+    const base = {
+      name,
+      phone,
+      type: parsedType.type,
+      consultTime: parsedType.consultTime,
+      utm_source,
+      utm_medium,
+      utm_campaign,
+      createdAt,
+    };
     const jobs = [];
 
     //  ① 1번 방 — 실제 유입경로 그대로, 매번 발송

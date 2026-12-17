@@ -1125,6 +1125,8 @@
         name: nameInput.value.trim(),
         phone: phoneInput.value,
         type: formatLeadType(selectedUnits, consultTime),
+        units: selectedUnits.join(', '),
+        consult_time: consultTime,
         channel: src.channel,
         utm_source: src.utm_source,
         utm_medium: src.utm_medium,
